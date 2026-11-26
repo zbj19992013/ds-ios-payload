@@ -1,0 +1,51 @@
+name: build-ios-dylib
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build universal iOS dylib
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p build
+          for ARCH in arm64 arm64e; do
+            xcrun --sdk iphoneos clang++ -dynamiclib \
+              -target ${ARCH}-apple-ios15.0 \
+              -isysroot "$SDK" \
+              -std=c++17 -fobjc-arc -fmodules \
+              -framework Foundation -framework UIKit \
+              -Wl,-undefined,dynamic_lookup \
+              -install_name @rpath/DSAntiPoison.dylib \
+              -o build/DSAntiPoison-${ARCH}.dylib \
+              src/DSAntiPoison.mm
+          done
+          lipo -create \
+            build/DSAntiPoison-arm64.dylib \
+            build/DSAntiPoison-arm64e.dylib \
+            -output build/DSAntiPoison.dylib
+          lipo -info build/DSAntiPoison.dylib
+
+      - name: Ad-hoc sign
+        run: |
+          codesign --force --sign - build/DSAntiPoison.dylib
+          codesign -dv build/DSAntiPoison.dylib || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSAntiPoison
+          path: build/DSAntiPoison.dylib
+          retention-days: 7
