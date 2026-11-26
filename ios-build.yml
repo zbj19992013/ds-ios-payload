@@ -1,0 +1,43 @@
+name: build-ios-dylib
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show files and toolchain
+        run: |
+          pwd
+          find . -maxdepth 3 -type f -print
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build arm64 dylib
+        run: |
+          set -eux
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang++ -dynamiclib \
+            -arch arm64 \
+            -miphoneos-version-min=15.0 \
+            -isysroot "$SDK" \
+            -std=c++17 -fobjc-arc \
+            -framework Foundation -framework UIKit \
+            -Wl,-undefined,dynamic_lookup \
+            -install_name @rpath/DSAntiPoison.dylib \
+            -o DSAntiPoison.dylib \
+            src/DSAntiPoison.mm
+          lipo -info DSAntiPoison.dylib
+          codesign --force --sign - DSAntiPoison.dylib
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DSAntiPoison
+          path: DSAntiPoison.dylib
+          retention-days: 7
